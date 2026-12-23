@@ -1082,6 +1082,108 @@ registry.registerPath({
   },
 })
 
+
+const VaultAnalyticsSummarySchema = z.object({
+  vault_id: z.string().uuid(),
+  status: z.string(),
+  performance: z.enum(['on_track', 'at_risk', 'completed', 'failed']),
+  milestoneCount: z.number().int(),
+  completedMilestones: z.number().int(),
+  completionRatio: z.number(),
+  verifiedAmount: z.string(),
+  releasedAmount: z.string(),
+  daysToDeadline: z.number().int(),
+})
+
+// GET /api/analytics/overview
+registry.registerPath({
+  method: 'get',
+  path: '/api/analytics/overview',
+  summary: 'Get caller-scoped analytics overview',
+  tags: ['Analytics'],
+  security: [{ bearerAuth: [] }],
+  responses: {
+    200: {
+      description: 'Organization- or user-scoped analytics overview',
+      content: {
+        'application/json': {
+          schema: z.object({
+            orgId: z.string().optional(),
+            totalVaults: z.number().int(),
+            activeVaults: z.number().int(),
+            completedVaults: z.number().int(),
+            failedVaults: z.number().int(),
+            totalLockedCapital: z.string(),
+            successRate: z.number(),
+            totalMilestones: z.number().int().optional(),
+            completedMilestones: z.number().int().optional(),
+            generatedAt: z.string().datetime(),
+          }),
+        },
+      },
+    },
+  },
+})
+
+// GET /api/analytics/vaults
+registry.registerPath({
+  method: 'get',
+  path: '/api/analytics/vaults',
+  summary: 'Get paginated caller-scoped vault analytics',
+  tags: ['Analytics'],
+  security: [{ bearerAuth: [] }],
+  parameters: [
+    { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100 } },
+    { name: 'cursor', in: 'query', required: false, schema: { type: 'string' } },
+  ],
+  responses: {
+    200: {
+      description: 'Paginated vault analytics',
+      content: {
+        'application/json': {
+          schema: z.object({
+            vaults: z.array(VaultAnalyticsSummarySchema),
+            nextCursor: z.string().nullable(),
+            hasNextPage: z.boolean(),
+            generatedAt: z.string().datetime(),
+          }),
+        },
+      },
+    },
+  },
+})
+
+// GET /api/analytics/vaults/{id}
+registry.registerPath({
+  method: 'get',
+  path: '/api/analytics/vaults/{id}',
+  summary: 'Get access-checked vault analytics by ID',
+  tags: ['Analytics'],
+  security: [{ bearerAuth: [] }],
+  parameters: [
+    {
+      name: 'id',
+      in: 'path',
+      required: true,
+      schema: { type: 'string', format: 'uuid' },
+    },
+  ],
+  responses: {
+    200: {
+      description: 'Vault analytics',
+      content: {
+        'application/json': {
+          schema: VaultAnalyticsSummarySchema.extend({
+            generatedAt: z.string().datetime(),
+          }),
+        },
+      },
+    },
+    400: { description: 'Invalid vault ID' },
+    404: { description: 'Vault not found or not readable' },
+  },
+})
+
 // ==================== JOBS ROUTES ====================
 
 // GET /api/jobs/metrics
