@@ -9,7 +9,7 @@ import {
 import type { VaultAnalytics, VaultAnalyticsWithPeriod } from '../types/vault.js'
 import { parseAndNormalizeToUTC, utcNow } from '../utils/timestamps.js'
 import { getOrSet, invalidate } from '../lib/cache.js'
-import { getOrgAnalyticsBatched } from './analyticsBatchLoader.js'
+import { getOrgAnalyticsBatched, sumDecimalStrings } from './analyticsBatchLoader.js'
 import type { OrgVaultAnalytics } from './analyticsBatchLoader.js'
 import { listVaultsByOrg } from './vaultStore.js'
 
@@ -296,9 +296,7 @@ function mergeOrgAnalyticsBatches(batches: OrgVaultAnalytics[]): OrgVaultAnalyti
       activeVaults: acc.activeVaults + batch.activeVaults,
       completedVaults: acc.completedVaults + batch.completedVaults,
       failedVaults: acc.failedVaults + batch.failedVaults,
-      totalLockedCapital: (
-        Number(acc.totalLockedCapital) + Number(batch.totalLockedCapital)
-      ).toString(),
+      totalLockedCapital: sumDecimalStrings([acc.totalLockedCapital, batch.totalLockedCapital]),
       successRate: 0,
       totalMilestones: acc.totalMilestones + batch.totalMilestones,
       completedMilestones: acc.completedMilestones + batch.completedMilestones,
