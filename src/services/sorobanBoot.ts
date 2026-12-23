@@ -31,7 +31,11 @@ export interface SorobanBootResult {
 
 const log = (level: 'info' | 'warn' | 'error', event: string, data: Record<string, unknown> = {}): void => {
   const entry = { level, service: 'disciplr-backend', component: 'soroban-boot', event, ts: new Date().toISOString(), ...data }
-  level === 'error' ? console.error(JSON.stringify(entry)) : console.log(JSON.stringify(entry))
+  if (level === 'error') {
+    console.error(JSON.stringify(entry))
+  } else {
+    console.log(JSON.stringify(entry))
+  }
 }
 
 /**
@@ -89,7 +93,8 @@ export async function runSorobanBootPrecheck(
   }
 
   try {
-    const funded = await isAccountFunded(config.sourceAccount, config.rpcUrl, fetchFn)
+    const rpcUrl = (config as any).rpcUrls?.[0] ?? (config as any).rpcUrl
+    const funded = await isAccountFunded(config.sourceAccount, rpcUrl, fetchFn)
     if (funded) {
       log('info', 'soroban.boot.already_funded', { account: config.sourceAccount })
       return { ran: true, alreadyFunded: true, funded: false }

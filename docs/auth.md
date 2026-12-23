@@ -44,6 +44,13 @@ Endpoint: `POST /api/auth/register`
 - Password hashes are never returned in registration or login responses.
 - Role changes are persisted to the database and later read from the same `users` row.
 - Audit log metadata excludes email addresses and other request-body PII.
+- High-impact admin actions may require a fresh step-up assertion before proceeding.
+- Step-up challenge nonces are stored in PostgreSQL and consumed atomically, so they remain single-use across service instances. The `sessions.cleanup` job also removes expired challenge nonces.
+
+## Breached Passwords & Refresh Reuse Protections
+
+- **Breached password rejection:** When enabled via `AUTH_BREACHED_PASSWORDS` (comma-separated, case-insensitive list) or `AUTH_BREACHED_PASSWORDS_ENABLED`, the server rejects registration and password-change requests that match known-breached passwords. Rejections emit a security audit event but never log raw passwords.
+- **Refresh-token reuse detection:** If a refresh token that has already been rotated/revoked is seen again (indicative of token theft or replay), the server revokes the entire refresh-token family for that user, revokes all sessions, and emits a security audit event. This detection is enforced and never fails open.
 
 ## Role Definitions
 
@@ -124,6 +131,23 @@ The enforcement model follows a **token-driven trust hierarchy**:
 - `AuthService.login()` updates `lastLoginAt` as part of the login write path.
 - Legacy `POST /api/auth/login` requests that provide only `userId` read the persisted user row instead of fabricating in-memory role state.
 - Administrative role updates write through to the database, so subsequent requests and restarts observe the same role.
+
+### Development Helper: userId-only login
+
+When `ENABLE_MOCK_LOGIN=true` in a non-production environment, `POST /api/auth/login`
+accepts `{ "userId": "<uuid>" }` without credentials. This path is a development
+testing helper only:
+
+- It returns a **real, short-lived access JWT** in `token`, signed by the same
+  `generateAccessToken()` helper as the credential login. The token carries the
+  user's persisted `role`, so it authenticates normally against
+  `authenticate`-protected routes such as `GET /api/vaults`.
+- A session row is recorded for the token's `jti`, so the token can be revoked
+  with `POST /api/auth/logout`.
+- The login is audited as `auth.mock_login_used`.
+- Enabling `ENABLE_MOCK_LOGIN` together with `NODE_ENV=production` fails env
+  validation at startup, and the route refuses mock login in production
+  regardless of the flag.
 
 ### Request Headers: Untrusted
 
@@ -213,7 +237,7 @@ Returned when:
 
 ### authenticate()
 
-**Location:** [src/middleware/auth.middleware.ts](../src/middleware/auth.middleware.ts#L5)
+**Location:** [src/middleware/auth.ts](../src/middleware/auth.ts)
 
 Verifies the JWT token and extracts the `userId` and `role` into `req.user`:
 
@@ -242,7 +266,7 @@ export const authenticate = (req: Request, res: Response, next: NextFunction) =>
 
 ### authorize()
 
-**Location:** [src/middleware/auth.middleware.ts](../src/middleware/auth.middleware.ts#L25)
+**Location:** [src/middleware/auth.ts](../src/middleware/auth.ts)
 
 Checks whether `req.user.role` is in the allowed roles:
 
@@ -323,19 +347,15 @@ export const generateAccessToken = (payload: { userId: string; role: string; jti
 
 ## Testing
 
-RBAC correctness is verified by comprehensive test suites that achieve 95%+ coverage on RBAC decision branches:
+Current authentication and authorization test coverage lives in:
 
-### Core Security Tests
-- **[src/tests/rbac.test.ts](../src/tests/rbac.test.ts):** Core RBAC middleware tests including security header bypass prevention, property-based security tests, and authentication precedence invariants.
+### Existing Authorization & Security Tests
+- **[src/tests/vaultReadAuthz.test.ts](../src/tests/vaultReadAuthz.test.ts):** Vault read authorization coverage.
+- **[src/tests/adminVerifiers.test.ts](../src/tests/adminVerifiers.test.ts):** Admin verifier management tests.
+- **[src/tests/enterpriseRoutes.authorization.test.ts](../src/tests/enterpriseRoutes.authorization.test.ts):** Enterprise route authorization tests.
+- **[tests/security.integration.test.ts](../tests/security.integration.test.ts):** End-to-end authentication and RBAC integration tests.
 
-### Admin Endpoint Coverage
-- **[src/tests/admin.rbac.test.ts](../src/tests/admin.rbac.test.ts):** Comprehensive admin endpoint RBAC coverage including user management, audit logs, and system overrides.
-
-### Verifier Workflow Tests
-- **[src/tests/verifier.rbac.test.ts](../src/tests/verifier.rbac.test.ts):** Verifier workflow RBAC tests covering `/api/verifications` endpoints and role hierarchy enforcement.
-
-### Admin Verifier Management
-- **[src/tests/adminVerifiers.rbac.test.ts](../src/tests/adminVerifiers.rbac.test.ts):** Complete verifier management CRUD lifecycle with RBAC enforcement for all `/api/admin/verifiers/*` endpoints.
+> **Note:** Dedicated unit test suites for RBAC middleware precedence (`401`-before-`403`), admin RBAC, and verifier RBAC workflows are not currently present in the repository.
 
 ### Test Utilities and Fixtures
 - **[src/tests/helpers/rbacTestUtils.ts](../src/tests/helpers/rbacTestUtils.ts):** Standardized token generation, security bypass test cases, and validation utilities.
@@ -367,5 +387,58 @@ Tests specifically validate that the following bypass attempts fail:
 The test suite includes property-based tests with minimum 100 iterations per property to validate universal security properties across all valid inputs, providing comprehensive coverage beyond unit tests.
 
 
+## CSRF Protection
+
+**Location:** [src/middleware/auth.ts](../src/middleware/auth.ts#L21)
+
+The `csrfProtection` middleware prevents cross-site request forgery on cookie-authenticated state-changing routes. It is registered globally in [src/app.ts](../src/app.ts#L150) and runs on every request.
+
+### How it works
+
+The middleware uses an **origin/referer verification** strategy:
+
+1. **Safe methods** (`GET`, `HEAD`, `OPTIONS`) are always allowed — they cannot change state.
+2. **Bearer token requests** are exempt — the `Authorization: Bearer <token>` header is not automatically attached by browsers cross-origin, so these requests are not CSRF-prone.
+3. **For remaining mutating requests** (`POST`, `PUT`, `PATCH`, `DELETE`) without a Bearer token:
+   - The `Origin` header is checked against the configured CORS allowlist.
+   - If `Origin` is absent, the `Referer` header is parsed and its origin is verified.
+   - If neither header is present (non-browser client), the request is allowed through.
+4. On verification failure, a generic `403 Forbidden` is returned — no details about the expected origin are leaked.
+
+### Exemptions
+
+| Request type | CSRF check | Rationale |
+|---|---|---|
+| `GET`/`HEAD`/`OPTIONS` | Skipped | Safe methods, cannot modify state |
+| Bearer token (`Authorization: Bearer ...`) | Skipped | Not automatically attached cross-origin by browsers |
+| No `Origin`/`Referer` | Skipped | Non-browser client (curl, server-to-server) |
+| Matching origin | Passes | Legitimate same-origin or allowed cross-origin request |
+| Mismatched origin | Blocked (403) | Cross-site request forgery attempt |
+
+### Configuration
+
+CSRF origin verification uses the same allowlist as CORS, configured via the `CORS_ORIGINS` environment variable (comma-separated origins or `*`). In production, the wildcard is rejected during environment validation.
+
+### Error Response
+
+All CSRF failures return:
+```json
+{
+  "error": "Forbidden"
+}
+```
+
+No additional details are included to avoid information leakage.
+
 ## Middleware Consolidation
-`auth.middleware.ts` and `userAuth.ts` have been consolidated into `auth.ts`. Please import `authenticate` and `authorize` strictly from `src/middleware/auth.js`. `requireUserAuth` is deprecated and will be removed in #454.
+`auth.middleware.ts` and `userAuth.ts` have been consolidated into `auth.ts`. Please import `authenticate` and `authorize` strictly from `src/middleware/auth.js`. The legacy `requireUserAuth` mock middleware has been removed; use `authenticate` for all routes.
+
+## Abuse Detection and Anomaly Categories
+
+Failed authentication attempts are tracked by the `security/abuse-monitor.ts` middleware and emitted as structured log events with an `AbuseCategory` discriminated union. See `src/types/security.ts` for the full type definition.
+
+Auth-related categories:
+
+- **`brute-force`**: Triggered when a source IP exceeds `SECURITY_FAILED_LOGIN_BURST_THRESHOLD` failed logins within `SECURITY_FAILED_LOGIN_WINDOW_MS`. Carries `failedLoginCount` and `windowMs`.
+
+Aggregate counts are available at `GET /api/admin/abuse/category-counts` for admin users.
