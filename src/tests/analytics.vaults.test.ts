@@ -58,6 +58,8 @@ describe('Analytics vault endpoints (#2051)', () => {
 
   beforeEach(async () => {
     await closeCache()
+    currentUser = { userId: 'user-owner', role: 'USER' }
+    currentApiKey = { orgId: 'org-a', scopes: ['read:analytics', 'read:vaults'] }
     resetVaultStore()
     mockQuery.mockReset()
     mockQuery.mockResolvedValue({ rows: [] })
@@ -149,6 +151,9 @@ describe('Analytics vault endpoints (#2051)', () => {
   })
 
   it('returns 404 for unknown vault id and 404 for a stranger vault', async () => {
+    const invalidRes = await request(app).get('/api/analytics/vaults/not-a-uuid')
+    expect(invalidRes.status).toBe(400)
+
     const unknownId = randomUUID()
     currentUser = { userId: 'user-owner', role: 'USER' }
 
@@ -240,4 +245,37 @@ describe('Analytics vault endpoints (#2051)', () => {
 
     await updateAnalyticsSummary('org-a')
   })
+  it('scopes user-bound API keys to that user without an organization', async () => {
+    await createVaultWithMilestones({
+      amount: '0.1',
+      startDate: new Date(Date.now() - 86400000).toISOString(),
+      endDate: new Date(Date.now() + 10 * 86400000).toISOString(),
+      verifier: 'verifier-1',
+      creator: 'user-owner',
+      destinations: { success: 'GAAA', failure: 'GBBB' },
+      milestones: [{ title: 'Owner milestone', dueDate: new Date(Date.now() + 86400000).toISOString(), amount: '0.1' }],
+    })
+    await createVaultWithMilestones({
+      amount: '999.99',
+      startDate: new Date(Date.now() - 86400000).toISOString(),
+      endDate: new Date(Date.now() + 10 * 86400000).toISOString(),
+      verifier: 'verifier-2',
+      creator: 'other-user',
+      destinations: { success: 'GAAA', failure: 'GBBB' },
+      milestones: [{ title: 'Other milestone', dueDate: new Date(Date.now() + 86400000).toISOString(), amount: '999.99' }],
+    })
+
+    currentApiKey = { userId: 'user-owner', scopes: ['read:analytics', 'read:vaults'] }
+
+    const list = await request(app).get('/api/analytics/vaults?limit=100')
+    expect(list.status).toBe(200)
+    expect(list.body.vaults).toHaveLength(1)
+    expect(list.body.vaults[0].status).toBe('active')
+
+    const overview = await request(app).get('/api/analytics/overview')
+    expect(overview.status).toBe(200)
+    expect(overview.body.totalVaults).toBe(1)
+    expect(overview.body.totalLockedCapital).toBe('0.1')
+  })
+
 })
