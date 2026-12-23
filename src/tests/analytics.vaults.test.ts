@@ -1,4 +1,4 @@
-import { jest, describe, it, expect, beforeAll, beforeEach } from '@jest/globals'
+import { jest, describe, it, expect, beforeEach } from '@jest/globals'
 import express from 'express'
 import request from 'supertest'
 import { randomUUID } from 'node:crypto'
@@ -245,6 +245,7 @@ describe('Analytics vault endpoints (#2051)', () => {
 
     await updateAnalyticsSummary('org-a')
   })
+
   it('scopes user-bound API keys to that user without an organization', async () => {
     await createVaultWithMilestones({
       amount: '0.1',
