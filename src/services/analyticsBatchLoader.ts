@@ -13,6 +13,8 @@ export interface MilestoneAggregate {
   milestoneCount: number
   completedMilestones: number
   pendingMilestones: number
+  /** Exact sum of milestone amounts whose status is completed. */
+  verifiedAmount: string
 }
 
 export interface OrgVaultAnalytics {
@@ -119,7 +121,8 @@ export class AnalyticsBatchLoader {
             vault_id      AS vaultId,
             COUNT(*)      AS milestoneCount,
             SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completedMilestones,
-            SUM(CASE WHEN status = 'pending'   THEN 1 ELSE 0 END) AS pendingMilestones
+            SUM(CASE WHEN status = 'pending'   THEN 1 ELSE 0 END) AS pendingMilestones,
+            COALESCE(SUM(CASE WHEN status = 'completed' THEN amount::numeric ELSE 0 END), 0)::text AS verifiedAmount
           FROM milestones
           WHERE vault_id IN (${placeholders})
           GROUP BY vault_id`,
@@ -134,6 +137,7 @@ export class AnalyticsBatchLoader {
           milestoneCount: Number(row.milestoneCount),
           completedMilestones: Number(row.completedMilestones),
           pendingMilestones: Number(row.pendingMilestones),
+          verifiedAmount: String(row.verifiedAmount ?? '0'),
         })
       }
 
@@ -146,6 +150,7 @@ export class AnalyticsBatchLoader {
             milestoneCount: 0,
             completedMilestones: 0,
             pendingMilestones: 0,
+            verifiedAmount: '0',
           })
         }
       }
@@ -158,6 +163,41 @@ export class AnalyticsBatchLoader {
     }
     return result
   }
+}
+
+
+/**
+ * Add decimal strings without converting monetary values through IEEE-754.
+ * PostgreSQL numeric values are returned as decimal strings; preserving them
+ * here prevents rounding when analytics spans multiple vaults.
+ */
+export function sumDecimalStrings(values: readonly (string | number | null | undefined)[]): string {
+  const parsed = values.map((raw) => {
+    const value = String(raw ?? '0').trim();
+    const match = /^([+-]?)(\\d+)(?:\\.(\\d*))?$/.exec(value);
+    if (!match) throw new TypeError(`Invalid decimal amount: ${value}`);
+    return {
+      negative: match[1] === '-',
+      whole: match[2],
+      fraction: match[3] ?? '',
+    };
+  });
+
+  const scale = parsed.reduce((max, item) => Math.max(max, item.fraction.length), 0);
+  let total = 0n;
+  for (const item of parsed) {
+    const digits = item.whole + item.fraction.padEnd(scale, '0');
+    const coefficient = BigInt(digits || '0');
+    total += item.negative ? -coefficient : coefficient;
+  }
+
+  const negative = total < 0n;
+  const absolute = negative ? -total : total;
+  const padded = absolute.toString().padStart(scale + 1, '0');
+  const whole = scale > 0 ? padded.slice(0, -scale) : padded;
+  const fraction = scale > 0 ? padded.slice(-scale).replace(/0+$/, '') : '';
+  const result = fraction ? `${whole}.${fraction}` : whole;
+  return negative && absolute !== 0n ? `-${result}` : result;
 }
 
 /**
@@ -189,7 +229,7 @@ export async function getOrgAnalyticsBatched(
   let activeVaults = 0
   let completedVaults = 0
   let failedVaults = 0
-  let totalLockedCapital = 0
+  const lockedAmounts: string[] = []
   let totalMilestones = 0
   let completedMilestones = 0
 
@@ -198,7 +238,7 @@ export async function getOrgAnalyticsBatched(
     if (v.status === 'active') activeVaults++
     else if (v.status === 'completed') completedVaults++
     else if (v.status === 'failed') failedVaults++
-    totalLockedCapital += Number(v.amount)
+    if (v.status === 'active') lockedAmounts.push(v.amount)
   }
 
   for (const m of milestones.values()) {
@@ -214,7 +254,7 @@ export async function getOrgAnalyticsBatched(
     activeVaults,
     completedVaults,
     failedVaults,
-    totalLockedCapital: totalLockedCapital.toString(),
+    totalLockedCapital: sumDecimalStrings(lockedAmounts),
     successRate,
     totalMilestones,
     completedMilestones,
