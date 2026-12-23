@@ -259,6 +259,9 @@ export async function getCapitalAnalytics(period: string = "all"): Promise<{
 export async function updateAnalyticsSummary(orgId?: string): Promise<void> {
   await dbUpdateSummary()
   await invalidate('analytics:overall', orgId)
+  // Invalidate tenant-scoped caches and global user-bound API-key caches.
+  await invalidatePrefix('analytics:', orgId)
+  await invalidatePrefix('analytics:')
 }
 
 /**
