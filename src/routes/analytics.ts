@@ -278,7 +278,7 @@ analyticsRouter.get('/vaults', authenticateApiKey([ApiScope.ReadVaults]), async 
           generatedAt: utcNow(),
         }
       },
-      orgId,
+      orgId ?? undefined,
     )
 
     res.status(200).json(payload)
@@ -305,7 +305,7 @@ analyticsRouter.get('/vaults/:id', authenticate, requireValidVaultId, requireVau
           generatedAt: utcNow(),
         }
       },
-      orgId,
+      orgId ?? undefined,
     )
 
     res.status(200).json(payload)
