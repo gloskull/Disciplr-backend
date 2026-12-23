@@ -13,43 +13,6 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
-    VaultAnalyticsSummary:
-      type: object
-      properties:
-        vault_id:
-          type: string
-          format: uuid
-        status:
-          type: string
-        performance:
-          type: string
-          enum:
-            - on_track
-            - at_risk
-            - completed
-            - failed
-        milestoneCount:
-          type: integer
-        completedMilestones:
-          type: integer
-        completionRatio:
-          type: number
-        verifiedAmount:
-          type: string
-        releasedAmount:
-          type: string
-        daysToDeadline:
-          type: integer
-      required:
-        - vault_id
-        - status
-        - performance
-        - milestoneCount
-        - completedMilestones
-        - completionRatio
-        - verifiedAmount
-        - releasedAmount
-        - daysToDeadline
     PaginationCursor:
       type: object
       properties:
@@ -4106,7 +4069,42 @@ paths:
                   vaults:
                     type: array
                     items:
-                      $ref: '#/components/schemas/VaultAnalyticsSummary'
+                      type: object
+                      properties:
+                        vault_id:
+                          type: string
+                          format: uuid
+                        status:
+                          type: string
+                        performance:
+                          type: string
+                          enum:
+                            - on_track
+                            - at_risk
+                            - completed
+                            - failed
+                        milestoneCount:
+                          type: integer
+                        completedMilestones:
+                          type: integer
+                        completionRatio:
+                          type: number
+                        verifiedAmount:
+                          type: string
+                        releasedAmount:
+                          type: string
+                        daysToDeadline:
+                          type: integer
+                      required:
+                        - vault_id
+                        - status
+                        - performance
+                        - milestoneCount
+                        - completedMilestones
+                        - completionRatio
+                        - verifiedAmount
+                        - releasedAmount
+                        - daysToDeadline
                   nextCursor:
                     type: string
                     nullable: true
@@ -4140,15 +4138,46 @@ paths:
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/VaultAnalyticsSummary'
-                  - type: object
-                    properties:
-                      generatedAt:
-                        type: string
-                        format: date-time
-                    required:
-                      - generatedAt
+                type: object
+                properties:
+                  vault_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                  performance:
+                    type: string
+                    enum:
+                      - on_track
+                      - at_risk
+                      - completed
+                      - failed
+                  milestoneCount:
+                    type: integer
+                  completedMilestones:
+                    type: integer
+                  completionRatio:
+                    type: number
+                  verifiedAmount:
+                    type: string
+                  releasedAmount:
+                    type: string
+                  daysToDeadline:
+                    type: integer
+                  generatedAt:
+                    type: string
+                    format: date-time
+                required:
+                  - vault_id
+                  - status
+                  - performance
+                  - milestoneCount
+                  - completedMilestones
+                  - completionRatio
+                  - verifiedAmount
+                  - releasedAmount
+                  - daysToDeadline
+                  - generatedAt
         "400":
           description: Invalid vault ID
         "404":
