@@ -15,6 +15,7 @@ const {
   AnalyticsBatchLoader,
   createAnalyticsBatchLoader,
   getOrgAnalyticsBatched,
+  sumDecimalStrings,
 } = await import('../services/analyticsBatchLoader.js')
 
 const vaultRow = (overrides: Partial<VaultAggregate> = {}): VaultAggregate => ({
@@ -33,6 +34,7 @@ const milestoneRow = (
   milestoneCount: 3,
   completedMilestones: 1,
   pendingMilestones: 2,
+  verifiedAmount: '12.50',
   ...overrides,
 })
 
@@ -150,6 +152,7 @@ describe('AnalyticsBatchLoader.loadMilestones', () => {
         milestoneCount: 0,
         completedMilestones: 0,
         pendingMilestones: 0,
+        verifiedAmount: '0',
       }],
     ]))
     expect(loader.queries).toBe(1)
@@ -224,7 +227,7 @@ describe('getOrgAnalyticsBatched', () => {
       activeVaults: 1,
       completedVaults: 1,
       failedVaults: 1,
-      totalLockedCapital: '60',
+      totalLockedCapital: '10',
       successRate: 0.5,
       totalMilestones: 3,
       completedMilestones: 2,
@@ -301,3 +304,14 @@ describe('createAnalyticsBatchLoader', () => {
     expect(defaultQuery).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('sumDecimalStrings', () => {
+  it('adds large and fractional monetary values without IEEE-754 rounding', () => {
+    expect(sumDecimalStrings(['9007199254740993.10', '0.20', '0.003']))
+      .toBe('9007199254740993.303');
+  });
+
+  it('normalizes trailing zeroes and handles negative values', () => {
+    expect(sumDecimalStrings(['1.200', '-0.20', '0'])).toBe('1');
+  });
+});
