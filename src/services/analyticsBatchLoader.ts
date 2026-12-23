@@ -174,7 +174,7 @@ export class AnalyticsBatchLoader {
 export function sumDecimalStrings(values: readonly (string | number | null | undefined)[]): string {
   const parsed = values.map((raw) => {
     const value = String(raw ?? '0').trim();
-    const match = /^([+-]?)(\\d+)(?:\\.(\\d*))?$/.exec(value);
+    const match = /^([+-]?)(\d+)(?:\.(\d*))?$/.exec(value);
     if (!match) throw new TypeError(`Invalid decimal amount: ${value}`);
     return {
       negative: match[1] === '-',
