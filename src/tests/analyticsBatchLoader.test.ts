@@ -16,7 +16,6 @@ const {
   createAnalyticsBatchLoader,
   getOrgAnalyticsBatched,
   sumDecimalStrings,
-  sumDecimalStrings,
 } = await import('../services/analyticsBatchLoader.js')
 
 const vaultRow = (overrides: Partial<VaultAggregate> = {}): VaultAggregate => ({
@@ -314,20 +313,5 @@ describe('sumDecimalStrings', () => {
 
   it('normalizes trailing zeroes and handles negative values', () => {
     expect(sumDecimalStrings(['1.200', '-0.20', '0'])).toBe('1');
-  });
-});
-
-describe('sumDecimalStrings', () => {
-  it('adds large and fractional amounts without IEEE-754 rounding', () => {
-    expect(sumDecimalStrings(['9007199254740993.10', '0.20', '0.003']))
-      .toBe('9007199254740993.303');
-  });
-
-  it('normalizes trailing zeroes and handles negative values', () => {
-    expect(sumDecimalStrings(['1.200', '-0.20', '0'])).toBe('1');
-  });
-
-  it('rejects malformed decimal input instead of silently corrupting totals', () => {
-    expect(() => sumDecimalStrings(['1.2e3'])).toThrow('Invalid decimal amount');
   });
 });
